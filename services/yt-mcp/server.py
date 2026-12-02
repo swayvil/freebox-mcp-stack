@@ -94,20 +94,47 @@ def _find(tracks: dict, language: str, allow_orig: bool = True) -> str | None:
     return None
 
 
+def video_language(info: dict, auto: dict) -> str:
+    """Langue d'origine de la vidéo ('' si inconnue).
+
+    Les vidéos doublées automatiquement par YouTube ont une piste audio par langue,
+    et donc une piste de sous-titres « -orig » par langue : la première venue n'est
+    pas forcément la langue d'origine. Ordre de recherche :
+    1. le champ `language` de yt-dlp ;
+    2. la piste audio marquée « original » (format_note), sinon celle que yt-dlp
+       classe en tête (language_preference) ;
+    3. l'unique piste automatique « -orig », s'il n'y en a qu'une.
+    Sinon, langue inconnue : pick_track passe à l'anglais."""
+    if info.get("language"):
+        return _base(info["language"])
+    audio = [
+        f for f in (info.get("formats") or [])
+        if f.get("language") and f.get("acodec") not in (None, "none")
+    ]
+    originals = [f for f in audio if "original" in (f.get("format_note") or "").lower()]
+    if originals:
+        return _base(originals[0]["language"])
+    if audio:
+        best = max(audio, key=lambda f: f.get("language_preference") or -1)
+        if (best.get("language_preference") or -1) > 0:
+            return _base(best["language"])
+    origs = [code for code in auto if code.endswith("-orig")]
+    if len(origs) == 1:
+        return _base(origs[0])
+    return ""
+
+
 def pick_track(info: dict, lang: str | None) -> tuple[str, str] | None:
     """Choisit la piste de sous-titres, dans cet ordre :
     1. la langue demandée (`lang`), si des sous-titres manuels existent dans cette langue ;
     2. la langue de la vidéo : manuels, puis automatiques (reconnaissance vocale de YouTube) ;
     3. l'anglais : manuels, puis automatiques ;
     4. la première langue disponible : manuels, puis automatiques.
-    La langue de la vidéo vient du champ `language`, ou à défaut de la piste
-    automatique « -orig », qui est toujours dans la langue parlée."""
+    La langue de la vidéo est déterminée par `video_language`."""
     manual = {k: v for k, v in (info.get("subtitles") or {}).items() if k != "live_chat"}
     auto = info.get("automatic_captions") or {}
 
-    orig = _base(info.get("language") or "")
-    if not orig:
-        orig = next((_base(c) for c in auto if c.endswith("-orig")), "")
+    orig = video_language(info, auto)
 
     def in_language(language: str) -> tuple[str, str] | None:
         if not language:
@@ -175,7 +202,7 @@ def transcript_sync(
     url: str, lang: str | None, with_timestamps: bool, offset: int, max_chars: int
 ) -> dict:
     vid = video_id(url)
-    cache_file = CACHE_DIR / f"{vid}_{lang or 'auto'}_v2.json"  # v2 : nouvel ordre des langues
+    cache_file = CACHE_DIR / f"{vid}_{lang or 'auto'}_v3.json"  # v3 : détection de la langue d'origine (vidéos doublées)
 
     if cache_file.exists():
         data = json.loads(cache_file.read_text(encoding="utf-8"))
