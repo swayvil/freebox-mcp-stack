@@ -198,75 +198,16 @@ Python, **FastMCP** + **yt-dlp** (+ Deno, required by yt-dlp for YouTube). OAuth
 
 ## 7. Testing from the VM
 
-All commands run on the VM, from `/opt/freebox-mcp-stack`. Replace the video URL with any video to check.
-
 ```bash
 cd /opt/freebox-mcp-stack
-VIDEO="https://youtu.be/IT4tCe0j0Ek"
-```
-
-### 7.1 Services and endpoints
-
-```bash
-docker compose ps                                     # all three containers "Up" / "healthy"
-curl -s https://yt.example.duckdns.org/health        # → ok
-curl -s https://auth.example.duckdns.org/.well-known/openid-configuration | head -c 200
-curl -si https://yt.example.duckdns.org/mcp | head -n 1   # → HTTP/2 401 (OAuth required)
-```
-
-### 7.2 YouTube access (yt-dlp)
-
-```bash
-# Subtitle tracks available for the video (manual and automatic)
-docker compose exec yt-mcp yt-dlp --list-subs "$VIDEO"
-```
-
-### 7.3 Transcript, as returned to Claude
-
-Calls the server's code directly inside the container, without OAuth:
-
-```bash
-docker compose exec -e VIDEO="$VIDEO" yt-mcp python -c "
-import json, os, server
-r = server.transcript_sync(os.environ['VIDEO'], None, False, 0, 1000)
+# Subtitles available for a video
+docker compose exec yt-mcp yt-dlp --list-subs "https://youtu.be/IT4tCe0j0Ek"
+# Transcript as returned to Claude (first 1,000 characters)
+docker compose exec yt-mcp python -c "
+import json, server
+r = server.transcript_sync('https://youtu.be/IT4tCe0j0Ek', None, False, 0, 1000)
 r.pop('description', None)
 print(json.dumps(r, ensure_ascii=False, indent=2))"
-```
-
-Expected: `title`, `language` (the subtitle track used, in the video's language), `source` (manual or automatic subtitles), `total_chars`, `next_offset` and the first 1,000 characters of `transcript`. Arguments of `transcript_sync`: URL, language (`None` = automatic choice), timestamps (`True`/`False`), offset, maximum characters.
-
-### 7.4 Metadata
-
-```bash
-docker compose exec -e VIDEO="$VIDEO" yt-mcp python -c "
-import json, os, server
-r = server.metadata_sync(os.environ['VIDEO'])
-r['description'] = r['description'][:200]
-print(json.dumps(r, ensure_ascii=False, indent=2))"
-```
-
-### 7.5 Language detection
-
-To understand which subtitle track is chosen (useful for auto-dubbed videos, which have one `-orig` track per dubbed language):
-
-```bash
-docker compose exec -e VIDEO="$VIDEO" yt-mcp python -c "
-import os, server
-i = server.fetch_info(server.video_id(os.environ['VIDEO']))
-print('yt-dlp language :', i.get('language'))
-for f in i.get('formats', []):
-    if f.get('acodec') not in (None, 'none') and f.get('language'):
-        print(' audio', f.get('format_id'), f.get('language'), f.get('language_preference'), f.get('format_note'))
-print('chosen track    :', server.pick_track(i, None))"
-```
-
-### 7.6 Cache and logs
-
-Transcripts are cached in the `yt_mcp_data` volume; to force a fresh fetch, clear the cache:
-
-```bash
-docker compose exec yt-mcp sh -c 'rm -f /data/cache/*.json'
-docker compose logs --since 10m yt-mcp
 ```
 
 ---
