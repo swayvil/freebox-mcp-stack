@@ -191,30 +191,87 @@ Python, **FastMCP** + **yt-dlp** (+ Deno, required by yt-dlp for YouTube). OAuth
    docker compose restart authelia                  # after an Authelia config change
    docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile   # Caddyfile only
    ```
-4. Check:
-   ```bash
-   curl -s https://yt.example.duckdns.org/health                                   # → ok
-   curl -s https://auth.example.duckdns.org/.well-known/openid-configuration | head -c 200
-   curl -si https://yt.example.duckdns.org/mcp | head -n 1                         # → 401
-   ```
-5. Test a transcript end to end from the VM, without going through OAuth (calls the server's code directly inside the container):
-   ```bash
-   cd /opt/freebox-mcp-stack
-   # Subtitles available for a video
-   docker compose exec yt-mcp yt-dlp --list-subs "https://youtu.be/IT4tCe0j0Ek"
-   # Transcript as returned to Claude (first 1,000 characters)
-   docker compose exec yt-mcp python -c "
-   import json, server
-   r = server.transcript_sync('https://youtu.be/IT4tCe0j0Ek', None, False, 0, 1000)
-   r.pop('description', None)
-   print(json.dumps(r, ensure_ascii=False, indent=2))"
-   ```
-   Expected: `title`, `language` (the video's language), `source` (manual or automatic subtitles), `total_chars`, `next_offset` and the beginning of `transcript`.
-6. If everything works, commit and push on the Mac.
+4. Test from the VM (§7).
+5. If everything works, commit and push on the Mac.
 
 ---
 
-## 7. Claude connector
+## 7. Testing from the VM
+
+All commands run on the VM, from `/opt/freebox-mcp-stack`. Replace the video URL with any video to check.
+
+```bash
+cd /opt/freebox-mcp-stack
+VIDEO="https://youtu.be/IT4tCe0j0Ek"
+```
+
+### 7.1 Services and endpoints
+
+```bash
+docker compose ps                                     # all three containers "Up" / "healthy"
+curl -s https://yt.example.duckdns.org/health        # → ok
+curl -s https://auth.example.duckdns.org/.well-known/openid-configuration | head -c 200
+curl -si https://yt.example.duckdns.org/mcp | head -n 1   # → HTTP/2 401 (OAuth required)
+```
+
+### 7.2 YouTube access (yt-dlp)
+
+```bash
+# Subtitle tracks available for the video (manual and automatic)
+docker compose exec yt-mcp yt-dlp --list-subs "$VIDEO"
+```
+
+### 7.3 Transcript, as returned to Claude
+
+Calls the server's code directly inside the container, without OAuth:
+
+```bash
+docker compose exec -e VIDEO="$VIDEO" yt-mcp python -c "
+import json, os, server
+r = server.transcript_sync(os.environ['VIDEO'], None, False, 0, 1000)
+r.pop('description', None)
+print(json.dumps(r, ensure_ascii=False, indent=2))"
+```
+
+Expected: `title`, `language` (the subtitle track used, in the video's language), `source` (manual or automatic subtitles), `total_chars`, `next_offset` and the first 1,000 characters of `transcript`. Arguments of `transcript_sync`: URL, language (`None` = automatic choice), timestamps (`True`/`False`), offset, maximum characters.
+
+### 7.4 Metadata
+
+```bash
+docker compose exec -e VIDEO="$VIDEO" yt-mcp python -c "
+import json, os, server
+r = server.metadata_sync(os.environ['VIDEO'])
+r['description'] = r['description'][:200]
+print(json.dumps(r, ensure_ascii=False, indent=2))"
+```
+
+### 7.5 Language detection
+
+To understand which subtitle track is chosen (useful for auto-dubbed videos, which have one `-orig` track per dubbed language):
+
+```bash
+docker compose exec -e VIDEO="$VIDEO" yt-mcp python -c "
+import os, server
+i = server.fetch_info(server.video_id(os.environ['VIDEO']))
+print('yt-dlp language :', i.get('language'))
+for f in i.get('formats', []):
+    if f.get('acodec') not in (None, 'none') and f.get('language'):
+        print(' audio', f.get('format_id'), f.get('language'), f.get('language_preference'), f.get('format_note'))
+print('chosen track    :', server.pick_track(i, None))"
+```
+
+### 7.6 Cache and logs
+
+Transcripts are cached in the `yt_mcp_data` volume; to force a fresh fetch, clear the cache:
+
+```bash
+docker compose exec yt-mcp sh -c 'rm -f /data/cache/*.json'
+docker compose logs --since 10m yt-mcp
+```
+
+---
+
+## 8. Claude connector
 
 1. claude.ai or Claude Desktop: **Customize → Connectors → + → Add custom connector**.
 2. Name `YouTube Transcript`, URL `https://yt.example.duckdns.org/mcp`.
@@ -226,7 +283,7 @@ A connector must be deleted and re-created to change its URL or settings.
 
 ---
 
-## 8. Adding services
+## 9. Adding services
 
 | To add… | Do |
 |---|---|
@@ -236,7 +293,7 @@ A connector must be deleted and re-created to change its URL or settings.
 
 ---
 
-## 9. Operations
+## 10. Operations
 
 **Scheduled tasks**: `ops/crontab` is the VM user's crontab, installed automatically by `sync.sh` (do not edit it with `crontab -e` on the VM). It runs:
 - the DuckDNS IP refresh every 30 minutes (`~/duckdns/duck.sh`, VM only, holds the token);
@@ -250,7 +307,7 @@ A connector must be deleted and re-created to change its URL or settings.
 
 ---
 
-## 10. Roadmap
+## 11. Roadmap
 
 - **Videos without subtitles**: extract the audio track and send it to a Whisper-type speech-to-text API, asynchronously (Claude limits a tool call to 240 s).
 - **Summary library**: `save_summary` tool writing Markdown notes (synced to Obsidian), then `search_library`.
