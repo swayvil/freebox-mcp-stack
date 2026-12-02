@@ -1,0 +1,11 @@
+# Copier en users_database.yml (même dossier). Ce fichier réel n'entre pas dans Git.
+# Hash du mot de passe :
+#   docker run --rm -it authelia/authelia:4.39 authelia crypto hash generate argon2
+users:
+  freebox:
+    disabled: false
+    displayname: 'Your Name'
+    password: '$argon2id$v=19$m=65536,t=3,p=4$REPLACE_WITH_YOUR_HASH'
+    email: 'you@example.com'
+    groups:
+      - admins

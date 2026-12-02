@@ -1,0 +1,12 @@
+# Clé SSH (la clé privée ne doit jamais quitter le Mac)
+ssh/
+# Secrets : générés et conservés uniquement sur la VM
+authelia/secrets/
+**/.env
+# Contient le hash de ton mot de passe
+authelia/config/users_database.yml
+# Fichiers créés par Authelia à l'exécution
+authelia/config/db.sqlite3
+authelia/config/notification.txt
+.DS_Store
+secrets.env

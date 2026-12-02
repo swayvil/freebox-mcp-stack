@@ -1,0 +1,77 @@
+# Le domaine (variable DOMAIN) et les secrets sont injectés au démarrage
+# (X_AUTHELIA_CONFIG_FILTERS=template) : aucun secret dans ce fichier.
+theme: auto
+
+server:
+  address: 'tcp://:9091'
+
+log:
+  level: info
+
+totp:
+  issuer: '{{ env "DOMAIN" }}'
+
+authentication_backend:
+  file:
+    path: /config/users_database.yml
+    password:
+      algorithm: argon2
+
+access_control:
+  default_policy: deny
+  rules:
+    - domain: 'auth.{{ env "DOMAIN" }}'
+      policy: bypass
+    - domain: '*.{{ env "DOMAIN" }}'
+      policy: two_factor
+
+session:
+  cookies:
+    - domain: '{{ env "DOMAIN" }}'
+      authelia_url: 'https://auth.{{ env "DOMAIN" }}'
+      expiration: '1h'
+      inactivity: '30m'
+      remember_me: '1M'
+
+regulation:            # anti force brute
+  max_retries: 3
+  find_time: '2m'
+  ban_time: '15m'
+
+storage:
+  local:
+    path: /config/db.sqlite3
+
+notifier:              # pas de SMTP au départ : les codes sont écrits dans un fichier
+  filesystem:
+    filename: /config/notification.txt
+
+identity_providers:
+  oidc:
+    jwks:
+      - key_id: 'main'
+        algorithm: 'RS256'
+        use: 'sig'
+        key: {{ secret "/secrets/oidc_jwks.pem" | mindent 10 "|" | msquote }}
+    clients:
+      - client_id: 'yt-mcp'
+        client_name: 'Serveur MCP YouTube'
+        client_secret: {{ secret "/secrets/oidc_client_secret_digest" | squote }}
+        public: false
+        authorization_policy: 'two_factor'
+        consent_mode: 'pre-configured'
+        pre_configured_consent_duration: '1y'
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris:
+          - 'https://yt.{{ env "DOMAIN" }}/auth/callback'
+        # Ressource (RFC 8707) demandée par le serveur MCP : à autoriser explicitement
+        audience:
+          - 'https://yt.{{ env "DOMAIN" }}/mcp'
+          - 'https://yt.{{ env "DOMAIN" }}'
+        scopes: ['openid', 'profile', 'email', 'offline_access']
+        grant_types: ['authorization_code', 'refresh_token']
+        response_types: ['code']
+        token_endpoint_auth_method: 'client_secret_basic'
+        # Jetons d'accès au format JWT (vérifiables via JWKS par FastMCP)
+        access_token_signed_response_alg: 'RS256'

@@ -1,0 +1,11 @@
+# Crontab de l'utilisateur freebox sur la VM.
+# Géré par le dépôt freebox-mcp-stack (ops/crontab) et installé automatiquement
+# par sync.sh : ne pas modifier avec "crontab -e", les changements seraient écrasés.
+SHELL=/bin/bash
+
+# DuckDNS : mise à jour de l'IP publique toutes les 30 minutes
+# (le script et son token restent sur la VM : ~/duckdns/duck.sh)
+*/30 * * * * [ -x "$HOME/duckdns/duck.sh" ] && "$HOME/duckdns/duck.sh" >/dev/null 2>&1
+
+# yt-dlp : reconstruction hebdomadaire de yt-mcp avec la dernière version (lundi 4 h)
+0 4 * * 1 cd /opt/freebox-mcp-stack && { docker compose build --pull --no-cache yt-mcp && docker compose up -d yt-mcp; } >> "$HOME/yt-mcp-update.log" 2>&1

@@ -1,0 +1,67 @@
+# Toutes les valeurs propres à l'installation (domaine, e-mail, secrets) viennent
+# du fichier .env placé à côté de ce fichier sur la VM (voir .env.example).
+name: freebox-mcp-stack
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    mem_limit: 128m
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?définir DOMAIN dans .env}
+      ACME_EMAIL: ${ACME_EMAIL:?définir ACME_EMAIL dans .env}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      proxy:
+        # Les conteneurs joignent auth.<DOMAIN> directement via Caddy
+        # (évite de dépendre du NAT loopback de la Freebox)
+        aliases:
+          - auth.${DOMAIN}
+
+  authelia:
+    image: authelia/authelia:4.39
+    restart: unless-stopped
+    mem_limit: 192m
+    environment:
+      TZ: Europe/Paris
+      DOMAIN: ${DOMAIN}
+      X_AUTHELIA_CONFIG_FILTERS: template
+      AUTHELIA_SESSION_SECRET_FILE: /secrets/session_secret
+      AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE: /secrets/storage_key
+      AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE: /secrets/reset_jwt
+      AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE: /secrets/oidc_hmac
+    volumes:
+      - ./authelia/config:/config
+      - ./authelia/secrets:/secrets:ro
+    networks: [proxy]
+
+  yt-mcp:
+    build: ./services/yt-mcp
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      PUBLIC_BASE_URL: https://yt.${DOMAIN}
+      OIDC_CONFIG_URL: https://auth.${DOMAIN}/.well-known/openid-configuration
+      OIDC_CLIENT_ID: yt-mcp
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?définir OIDC_CLIENT_SECRET dans .env}
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?définir JWT_SIGNING_KEY dans .env}
+      DATA_DIR: /data
+    volumes:
+      - yt_mcp_data:/data
+    networks: [proxy]
+    depends_on: [authelia]
+
+networks:
+  proxy: {}
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  yt_mcp_data: {}

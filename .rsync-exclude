@@ -1,0 +1,12 @@
+.git/
+.gitignore
+.rsync-exclude
+sync.sh
+.DS_Store
+ssh/
+authelia/secrets/
+.env
+authelia/config/db.sqlite3
+authelia/config/notification.txt
+secrets.env
+README.md

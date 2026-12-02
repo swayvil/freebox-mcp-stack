@@ -1,0 +1,4 @@
+fastmcp>=2.13
+py-key-value-aio[disk]
+yt-dlp[default]
+anyio

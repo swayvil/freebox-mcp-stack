@@ -1,0 +1,29 @@
+# DOMAIN et ACME_EMAIL viennent du fichier .env de la VM (via docker-compose.yml).
+{
+	email {$ACME_EMAIL}
+}
+
+# Bloc réutilisable : protège une app web derrière Authelia (login + 2FA)
+(protected) {
+	forward_auth authelia:9091 {
+		uri /api/authz/forward-auth
+		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+	}
+}
+
+# Portail d'identité
+auth.{$DOMAIN} {
+	reverse_proxy authelia:9091
+}
+
+# Serveur MCP YouTube : il gère lui-même l'OAuth (délégué à Authelia),
+# donc PAS de forward_auth ici.
+yt.{$DOMAIN} {
+	reverse_proxy yt-mcp:8000
+}
+
+# --- Exemples pour plus tard (§14) ---
+# app.{$DOMAIN} {
+# 	import protected
+# 	reverse_proxy mon-app:8080
+# }
