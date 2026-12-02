@@ -191,12 +191,26 @@ Python, **FastMCP** + **yt-dlp** (+ Deno, required by yt-dlp for YouTube). OAuth
    docker compose restart authelia                  # after an Authelia config change
    docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile   # Caddyfile only
    ```
-4. Check, then commit on the Mac:
+4. Check:
    ```bash
    curl -s https://yt.example.duckdns.org/health                                   # → ok
    curl -s https://auth.example.duckdns.org/.well-known/openid-configuration | head -c 200
    curl -si https://yt.example.duckdns.org/mcp | head -n 1                         # → 401
    ```
+5. Test a transcript end to end from the VM, without going through OAuth (calls the server's code directly inside the container):
+   ```bash
+   cd /opt/freebox-mcp-stack
+   # Subtitles available for a video
+   docker compose exec yt-mcp yt-dlp --list-subs "https://youtu.be/IT4tCe0j0Ek"
+   # Transcript as returned to Claude (first 1,000 characters)
+   docker compose exec yt-mcp python -c "
+   import json, server
+   r = server.transcript_sync('https://youtu.be/IT4tCe0j0Ek', None, False, 0, 1000)
+   r.pop('description', None)
+   print(json.dumps(r, ensure_ascii=False, indent=2))"
+   ```
+   Expected: `title`, `language` (the video's language), `source` (manual or automatic subtitles), `total_chars`, `next_offset` and the beginning of `transcript`.
+6. If everything works, commit and push on the Mac.
 
 ---
 
