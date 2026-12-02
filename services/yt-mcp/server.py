@@ -100,13 +100,12 @@ def video_language(info: dict, auto: dict) -> str:
     Les vidéos doublées automatiquement par YouTube ont une piste audio par langue,
     et donc une piste de sous-titres « -orig » par langue : la première venue n'est
     pas forcément la langue d'origine. Ordre de recherche :
-    1. le champ `language` de yt-dlp ;
-    2. la piste audio marquée « original » (format_note), sinon celle que yt-dlp
-       classe en tête (language_preference) ;
-    3. l'unique piste automatique « -orig », s'il n'y en a qu'une.
+    1. la piste audio marquée « original » (format_note) : c'est la source la plus
+       fiable, le champ `language` pouvant désigner une piste doublée ;
+    2. le champ `language` de yt-dlp ;
+    3. la piste audio que yt-dlp classe en tête (language_preference) ;
+    4. l'unique piste automatique « -orig », s'il n'y en a qu'une.
     Sinon, langue inconnue : pick_track passe à l'anglais."""
-    if info.get("language"):
-        return _base(info["language"])
     audio = [
         f for f in (info.get("formats") or [])
         if f.get("language") and f.get("acodec") not in (None, "none")
@@ -114,6 +113,8 @@ def video_language(info: dict, auto: dict) -> str:
     originals = [f for f in audio if "original" in (f.get("format_note") or "").lower()]
     if originals:
         return _base(originals[0]["language"])
+    if info.get("language"):
+        return _base(info["language"])
     if audio:
         best = max(audio, key=lambda f: f.get("language_preference") or -1)
         if (best.get("language_preference") or -1) > 0:
@@ -202,7 +203,7 @@ def transcript_sync(
     url: str, lang: str | None, with_timestamps: bool, offset: int, max_chars: int
 ) -> dict:
     vid = video_id(url)
-    cache_file = CACHE_DIR / f"{vid}_{lang or 'auto'}_v3.json"  # v3 : détection de la langue d'origine (vidéos doublées)
+    cache_file = CACHE_DIR / f"{vid}_{lang or 'auto'}_v4.json"  # v4 : détection de la langue d'origine (vidéos doublées)
 
     if cache_file.exists():
         data = json.loads(cache_file.read_text(encoding="utf-8"))
