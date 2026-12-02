@@ -77,24 +77,56 @@ def fetch_info(vid: str) -> dict:
         return ydl.extract_info(watch_url(vid), download=False)
 
 
+def _base(code: str) -> str:
+    """'en-US' → 'en', 'fr-orig' → 'fr'."""
+    return code.split("-")[0].lower()
+
+
+def _find(tracks: dict, language: str, allow_orig: bool = True) -> str | None:
+    """Code exact d'abord ('en'), puis variante régionale ('en-US', 'en-GB')."""
+    if not language:
+        return None
+    if language in tracks:
+        return language
+    for code in tracks:
+        if _base(code) == language and (allow_orig or not code.endswith("-orig")):
+            return code
+    return None
+
+
 def pick_track(info: dict, lang: str | None) -> tuple[str, str] | None:
-    """Choisit la meilleure piste : manuelle > automatique dans la langue d'origine.
-    Les traductions automatiques de YouTube sont ignorées (Claude traduit mieux)."""
+    """Choisit la piste de sous-titres, dans cet ordre :
+    1. la langue demandée (`lang`), si des sous-titres manuels existent dans cette langue ;
+    2. la langue de la vidéo : manuels, puis automatiques (reconnaissance vocale de YouTube) ;
+    3. l'anglais : manuels, puis automatiques ;
+    4. la première langue disponible : manuels, puis automatiques.
+    La langue de la vidéo vient du champ `language`, ou à défaut de la piste
+    automatique « -orig », qui est toujours dans la langue parlée."""
     manual = {k: v for k, v in (info.get("subtitles") or {}).items() if k != "live_chat"}
     auto = info.get("automatic_captions") or {}
-    orig = (info.get("language") or "").split("-")[0]
 
-    candidates: list[tuple[str, str]] = []
-    if lang:
-        candidates.append(("manual", lang))
-    if orig:
-        candidates += [("manual", orig), ("auto", f"{orig}-orig"), ("auto", orig)]
-    candidates += [("manual", code) for code in manual]
-    candidates += [("auto", code) for code in auto if code.endswith("-orig")]
+    orig = _base(info.get("language") or "")
+    if not orig:
+        orig = next((_base(c) for c in auto if c.endswith("-orig")), "")
 
-    for kind, code in candidates:
-        if code in (manual if kind == "manual" else auto):
-            return kind, code
+    def in_language(language: str) -> tuple[str, str] | None:
+        if not language:
+            return None
+        if code := _find(manual, language):
+            return "manual", code
+        if code := (f"{language}-orig" if f"{language}-orig" in auto else _find(auto, language)):
+            return "auto", code
+        return None
+
+    if lang and (code := _find(manual, _base(lang))):
+        return "manual", code
+    for language in (orig, "en"):
+        if track := in_language(language):
+            return track
+    if manual:
+        return "manual", next(iter(manual))
+    if auto:
+        return "auto", next(iter(auto))
     return None
 
 
@@ -143,7 +175,7 @@ def transcript_sync(
     url: str, lang: str | None, with_timestamps: bool, offset: int, max_chars: int
 ) -> dict:
     vid = video_id(url)
-    cache_file = CACHE_DIR / f"{vid}_{lang or 'auto'}.json"
+    cache_file = CACHE_DIR / f"{vid}_{lang or 'auto'}_v2.json"  # v2 : nouvel ordre des langues
 
     if cache_file.exists():
         data = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -231,8 +263,9 @@ async def get_transcript(
 
     Args:
         url: URL YouTube (youtube.com, youtu.be, shorts) ou identifiant de vidéo.
-        lang: code langue préféré pour les sous-titres manuels (ex. "fr", "en").
-              Par défaut : la langue d'origine de la vidéo.
+        lang: langue souhaitée (ex. "fr", "en"), utilisée si des sous-titres manuels
+              existent dans cette langue. Sinon, et par défaut : la langue de la
+              vidéo, puis l'anglais, puis la première langue disponible.
         with_timestamps: si vrai, préfixe chaque ligne par son horodatage [hh:mm:ss].
         offset: position de départ dans le transcript (pagination). 0 au premier appel.
         max_chars: nombre maximal de caractères renvoyés (1 000 à 120 000).

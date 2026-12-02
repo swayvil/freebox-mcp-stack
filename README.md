@@ -53,6 +53,7 @@ freebox-mcp-stack/
 ├── .rsync-exclude              what is never copied to the VM
 ├── sync.sh                     Mac → VM copy (rsync over SSH), then installs ops/crontab
 ├── ops/
+│   ├── setup-vm.sh             one-time VM setup and hardening
 │   └── crontab                 scheduled tasks of the VM user
 ├── .env.example                template of the VM .env (domain, e-mail, secrets)
 ├── secrets.env                 personal secret notes (NOT in Git, NOT synced)
@@ -90,8 +91,8 @@ Files that exist **only on the VM**:
 | LAN | DHCP lease `192.168.0.50`; SSH shortcut `ssh freebox-mcp-stack` (`~/.ssh/config`, key in `ssh/id_ed25519`) |
 | Ports | Freebox port forwarding to the VM: 443 TCP, 443 UDP (HTTP/3), 80 TCP. Never port 22 |
 | Domain | DuckDNS subdomain, set as `DOMAIN` in `.env` (IPv4 only); sub-subdomains resolve automatically; IP refreshed by a cron on the VM (`~/duckdns/duck.sh`) |
-| Hardening | Unattended upgrades, SSH key only, `ufw` (SSH from LAN only, 80/443 open), 2 GB swap |
-| Runtime | Docker Engine + Compose plugin; user `freebox` in the `docker` group; `rsync` installed |
+| Base setup and hardening | [`ops/setup-vm.sh`](ops/setup-vm.sh), run once from the Mac: `ssh freebox-mcp-stack 'sudo bash -s' < ops/setup-vm.sh` (idempotent). Installs `rsync` and `cron` (missing from the Freebox Debian image), unattended upgrades, SSH key only, `ufw` (SSH from LAN only, 80/443 open), 2 GB swap |
+| Runtime | Docker Engine + Compose plugin; user `freebox` in the `docker` group |
 
 Memory: the stack fits in 1 GB of RAM thanks to the swap and a per-container `mem_limit` in `docker-compose.yml`.
 
@@ -160,7 +161,7 @@ Python, **FastMCP** + **yt-dlp** (+ Deno, required by yt-dlp for YouTube). OAuth
 
 | Tool | Description |
 |---|---|
-| `get_transcript(url, lang?, with_timestamps?, offset?, max_chars?)` | Cleaned transcript (manual subtitles first, otherwise auto-generated captions in the original language), with title, channel, publication date, duration and description |
+| `get_transcript(url, lang?, with_timestamps?, offset?, max_chars?)` | Cleaned transcript with title, channel, publication date, duration and description. Language order: the video's language, then English, then the first available language (manual subtitles before auto-generated captions in each case); `lang` forces a language when manual subtitles exist in it |
 | `get_video_metadata(url)` | Title, description, publication date, channel, duration, chapters, available subtitle languages |
 
 - **Pagination**: Claude limits a tool result to ~150,000 characters. `get_transcript` returns at most `max_chars` (100,000 by default) with `total_chars` and `next_offset`; call again with `offset=next_offset` until it is `null`.
