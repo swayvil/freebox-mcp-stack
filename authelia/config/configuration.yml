@@ -48,6 +48,13 @@ notifier:              # pas de SMTP au départ : les codes sont écrits dans un
 
 identity_providers:
   oidc:
+    # Durées de vie des jetons : le jeton de rafraîchissement (30 jours) évite
+    # de se reconnecter au connecteur Claude à chaque expiration du jeton d'accès
+    lifespans:
+      custom:
+        mcp_long_lived:
+          access_token: '1h'
+          refresh_token: '30d'
     jwks:
       - key_id: 'main'
         algorithm: 'RS256'
@@ -56,6 +63,7 @@ identity_providers:
     clients:
       - client_id: 'yt-mcp'
         client_name: 'Serveur MCP YouTube'
+        lifespan: 'mcp_long_lived'
         client_secret: {{ secret "/secrets/oidc_client_secret_digest" | squote }}
         public: false
         authorization_policy: 'two_factor'

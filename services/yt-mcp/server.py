@@ -27,6 +27,11 @@ auth = OIDCProxy(
     base_url=os.environ["PUBLIC_BASE_URL"],            # https://yt.<DOMAIN>
     jwt_signing_key=os.environ["JWT_SIGNING_KEY"],     # openssl rand -hex 32
     client_storage=DiskStore(directory=str(DATA_DIR / "oauth")),
+    # offline_access : Authelia délivre un jeton de rafraîchissement, ce qui permet
+    # à Claude de renouveler sa connexion sans nouvelle authentification
+    required_scopes=["openid", "offline_access"],
+    # Page de consentement de FastMCP : affichée une seule fois, puis mémorisée
+    require_authorization_consent="remember",
     # Seuls les clients Claude peuvent s'enregistrer
     allowed_client_redirect_uris=[
         "https://claude.ai/api/mcp/auth_callback",
