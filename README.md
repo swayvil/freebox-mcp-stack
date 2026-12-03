@@ -91,7 +91,7 @@ Files that exist **only on the VM**:
 | LAN | DHCP lease `192.168.0.50`; SSH shortcut `ssh freebox-mcp-stack` (`~/.ssh/config`, key in `ssh/id_ed25519`) |
 | Ports | Freebox port forwarding to the VM: 443 TCP, 443 UDP (HTTP/3), 80 TCP. Never port 22 |
 | Domain | DuckDNS subdomain, set as `DOMAIN` in `.env` (IPv4 only); sub-subdomains resolve automatically; IP refreshed by a cron on the VM (`~/duckdns/duck.sh`) |
-| Base setup and hardening | [`ops/setup-vm.sh`](ops/setup-vm.sh), run once from the Mac: `ssh freebox-mcp-stack 'sudo bash -s' < ops/setup-vm.sh` (idempotent). Installs `rsync` and `cron` (missing from the Freebox Debian image), unattended upgrades, SSH key only, `ufw` (SSH from LAN only, 80/443 open), 2 GB swap |
+| Base setup and hardening | [`ops/setup-vm.sh`](ops/setup-vm.sh), run once from the Mac: `ssh freebox-mcp-stack 'sudo bash -s' < ops/setup-vm.sh` (idempotent). Installs `rsync` and `cron` (missing from the Freebox Debian image), unattended upgrades, SSH key only, `ufw` (SSH from LAN only, 80/443 open), 2 GB swap, periodic reboot (systemd timer: every night at 2 am, reboots only after 10 days of uptime, to apply kernel updates) |
 | Runtime | Docker Engine + Compose plugin; user `freebox` in the `docker` group |
 
 Memory: the stack fits in 1 GB of RAM thanks to the swap and a per-container `mem_limit` in `docker-compose.yml`.

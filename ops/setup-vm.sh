@@ -57,7 +57,49 @@ grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fs
 echo 'vm.swappiness=10' > /etc/sysctl.d/99-swappiness.conf
 sysctl --system >/dev/null
 
+echo "==> Redémarrage périodique : tous les 10 jours, à 2 h du matin"
+# Un timer systemd lance chaque nuit à 2 h un script qui ne redémarre la VM
+# que si elle tourne depuis au moins 10 jours : l'intervalle repart donc aussi
+# de zéro après un redémarrage manuel. Applique les mises à jour du noyau.
+cat > /usr/local/sbin/periodic-reboot <<'EOF'
+#!/bin/sh
+# Redémarre la VM si elle tourne depuis au moins 10 jours (tolérance d'1 h).
+UPTIME=$(cut -d. -f1 /proc/uptime)
+if [ "$UPTIME" -ge $((10 * 86400 - 3600)) ]; then
+  logger -t periodic-reboot "Uptime ${UPTIME}s : redémarrage périodique"
+  /sbin/shutdown -r now "Redémarrage périodique (10 jours)"
+fi
+EOF
+chmod 755 /usr/local/sbin/periodic-reboot
+cat > /etc/systemd/system/periodic-reboot.service <<'EOF'
+[Unit]
+Description=Redémarrage périodique de la VM (tous les 10 jours)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/periodic-reboot
+EOF
+cat > /etc/systemd/system/periodic-reboot.timer <<'EOF'
+[Unit]
+Description=Vérification quotidienne à 2 h du redémarrage périodique
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now periodic-reboot.timer
+# Docker (s'il est installé) doit redémarrer avec la VM ; les conteneurs
+# repartent seuls grâce à "restart: unless-stopped"
+if systemctl list-unit-files docker.service >/dev/null 2>&1; then
+  systemctl enable docker >/dev/null 2>&1 || true
+fi
+
 echo "==> Terminé"
 ufw status verbose
 swapon --show
 free -h
+systemctl list-timers periodic-reboot.timer --no-pager
